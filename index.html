@@ -1826,58 +1826,12 @@ function pointers() {
 }
 
 /* PROTOTYPE - NOT FOR PRODUCTION
- * GUMBALL RIOT — nickname profile + leaderboards.
- * Local board always works (this device). Online board turns on when RANK_CFG.url/key are set
- * (Supabase free tier, table `scores`; SQL in prototypes/gumballriot/tools/supabase.sql).
+ * GUMBALL RIOT — nickname profile helpers (rankings were dropped by request).
  */
-var RANK_CFG = { url: '', key: '' };   // e.g. { url: 'https://xxxx.supabase.co', key: '<anon public key>' }
 var RANK = (function () {
-  function online() { return !!(RANK_CFG.url && RANK_CFG.key); }
   function cleanNick(s) { s = String(s || '').replace(/[\u0000-\u001f<>"'`&]/g, '').trim(); return s.slice(0, 12); }
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function pid() { if (!META.pid) { META.pid = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); saveMeta(); } return META.pid; }
-  /* score: survival + kills + bosses + clear bonus, ×1.5 on hard */
-  function scoreOf(g) {
-    var s = Math.floor(g.t) * 10 + g.kills + g.bosses * 2000 + (g.won ? 5000 : 0) + g.maxGrade * 500;
-    return Math.floor(s * (g.hard ? 1.5 : 1));
-  }
-  function entryOf(g, dailyKey) {
-    return { nick: META.nick || '익명', pid: pid(), score: scoreOf(g), time: Math.floor(g.t), kills: g.kills, won: !!g.won, grade: g.maxGrade, char: g.char, daily: g.daily ? dailyKey : 0, at: Date.now() };
-  }
-  /* local board: keep each nickname's best per board (all-time + today's daily) */
-  function localAdd(e) {
-    var L = META.ranks || (META.ranks = []);
-    L.push(e); L.sort(function (a, b) { return b.score - a.score; });
-    var seen = {}, out = [];
-    for (var i = 0; i < L.length; i++) { var k = L[i].nick + '|' + L[i].daily; if (seen[k]) continue; seen[k] = 1; out.push(L[i]); }
-    META.ranks = out.slice(0, 120); saveMeta();
-  }
-  function localList(daily) {
-    var L = (META.ranks || []).filter(function (e) { return daily ? e.daily === daily : true; });
-    var seen = {}, out = [];
-    L.sort(function (a, b) { return b.score - a.score; });
-    for (var i = 0; i < L.length; i++) { if (seen[L[i].nick]) continue; seen[L[i].nick] = 1; out.push(L[i]); }
-    return out.slice(0, 50);
-  }
-  function hdr() { return { apikey: RANK_CFG.key, Authorization: 'Bearer ' + RANK_CFG.key, 'Content-Type': 'application/json' }; }
-  function submit(e) {
-    localAdd(e);
-    if (!online()) return Promise.resolve({ ok: true, local: true });
-    var body = { nick: e.nick, pid: e.pid, score: e.score, time: e.time, kills: e.kills, won: e.won, grade: e.grade, char: e.char, daily: e.daily };
-    var h = hdr(); h.Prefer = 'return=minimal';
-    return fetch(RANK_CFG.url + '/rest/v1/scores', { method: 'POST', headers: h, body: JSON.stringify(body) })
-      .then(function (r) { return { ok: r.ok }; }).catch(function () { return { ok: false }; });
-  }
-  function fetchOnline(daily) {
-    var q = '/rest/v1/scores?select=nick,pid,score,time,kills,won,grade,char,daily&order=score.desc&limit=300' + (daily ? '&daily=eq.' + daily : '');
-    return fetch(RANK_CFG.url + q, { headers: hdr() }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (rows) {
-      var seen = {}, out = [];
-      for (var i = 0; i < rows.length; i++) { var k = rows[i].pid || rows[i].nick; if (seen[k]) continue; seen[k] = 1; out.push(rows[i]); }
-      return out.slice(0, 50);
-    });
-  }
-  function list(daily) { return online() ? fetchOnline(daily).catch(function () { return null; }) : Promise.resolve(localList(daily)); }
-  return { online: online, cleanNick: cleanNick, esc: esc, scoreOf: scoreOf, entryOf: entryOf, submit: submit, list: list, localList: localList, pid: pid };
+  return { cleanNick: cleanNick, pid: pid };
 })();
 
 /* PROTOTYPE - NOT FOR PRODUCTION
@@ -1987,7 +1941,7 @@ HOOK.end = function (won) { endRun(won); };
 HOOK.punch = function (a) { if (SET.shake === 0) a *= 0.4; VIEW.zoom = Math.min(0.2, VIEW.zoom + a); };
 HOOK.mood = function (level, tempo, minor) { AU.setMood(level, tempo, minor); };
 var BUZZ_T = 0;
-HOOK.buzz = function (p) { if (!SET.haptic || !navigator.vibrate || !RUNNING) return; var t = performance.now(); if (t - BUZZ_T < 80) return; BUZZ_T = t; try { navigator.vibrate(p); } catch (e) { } };
+HOOK.buzz = function (p) { if (!SET.haptic || !navigator.vibrate || !RUNNING || !INPUT.touch || !GESTURED) return; var t = performance.now(); if (t - BUZZ_T < 80) return; BUZZ_T = t; try { navigator.vibrate(p); } catch (e) { } };
 
 /* ---------- HUD ---------- */
 var HUDC = {};
@@ -2190,12 +2144,12 @@ function showTitle() {
   $('tCh').innerHTML = '<canvas id="tBall" width="120" height="120"></canvas><div><b>' + ch.ko + '</b><small>' + ch.desc + '</small></div>';
   var tb = $('tBall').getContext('2d'); var spr = META.char === 'glass' ? SPR.playerGlass : META.char === 'holo' ? SPR.playerHolo : SPR.player; tb.drawImage(spr, 10, 10, 100, 100);
   var b = $('tBtns');
-  var uc = el('div', 'user-chip'); uc.innerHTML = '<span class="uc-ic">●</span><b></b><small>' + (RANK.online() ? '온라인 랭킹' : '이 기기 랭킹') + '</small>'; uc.querySelector('b').textContent = META.nick || '익명';
+  var uc = el('div', 'user-chip'); uc.innerHTML = '<span class="uc-ic">●</span><b></b><small></small>'; uc.querySelector('b').textContent = META.nick || '익명';
   uc.appendChild(btn('닉네임 변경', 'b-chrome sm', function () { openLogin(showTitle); })); b.appendChild(uc);
   b.appendChild(btn('▶ 플레이' + (META.hard ? ' (슈가 크래시)' : ''), 'b-lime big', function () { startRun(); }));
   var dk = dailyKey(), dm = dailyMod(dk), dd = META.daily || {};
   b.appendChild(btn('오늘의 런 · ' + dm.ko + (dd.key === dk && dd.cleared ? ' ✔' : '') + '<small class="dsub">' + dm.d + (dd.streak ? ' · 연속 ' + dd.streak + '일' : '') + '</small>', 'b-gold', function () { startRun(dailySeed(dk), { daily: true, mod: dm.id }); }));
-  var r2 = el('div', 'm-row tight'); r2.appendChild(btn('랭킹', 'b-pink', function () { openRanking(0); })); r2.appendChild(btn('캐릭터', 'b-chrome', openChars)); b.appendChild(r2);
+  b.appendChild(btn('캐릭터 고르기', 'b-chrome', openChars));
   b.appendChild(btn('구슬 공방 · 해금 <span class="gd">◆ ' + META.gumdrops + '</span>', 'b-chrome', openUnlocks));
   var row = el('div', 'm-row');
   row.appendChild(btn('도움말', 'b-chrome sm', function () { openHelp('title'); }));
@@ -2208,7 +2162,7 @@ function showTitle() {
   AU.stopMusic();
 }
 function openLogin(next) {
-  var m = showModal('login', '<div class="m-title">닉네임 로그인<small>랭킹에 이 이름으로 올라가요 (1~12자)</small></div><input id="nickIn" class="nick-in" type="text" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="여기에 닉네임 입력"><div class="nick-prev">이름: <b id="nickPrev">-</b></div><div class="hint" id="nickHint"></div><div class="m-row" id="nBtns"></div>', 'login');
+  var m = showModal('login', '<div class="m-title">닉네임 로그인<small>게임에서 쓸 이름 (1~12자)</small></div><input id="nickIn" class="nick-in" type="text" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="여기에 닉네임 입력"><div class="nick-prev">이름: <b id="nickPrev">-</b></div><div class="hint" id="nickHint"></div><div class="m-row" id="nBtns"></div>', 'login');
   $('modalWrap').classList.add('top');
   MODAL.lockT = 0;
   var inp = $('nickIn'); inp.value = META.nick || '';
@@ -2225,29 +2179,6 @@ function openLogin(next) {
   inp.addEventListener('keyup', function (e) { e.stopPropagation(); });
   $('nBtns').appendChild(btn('시작하기', 'b-lime big', ok));
   if (META.nick) $('nBtns').appendChild(btn('취소', 'b-chrome', function () { (next || showTitle)(); }));
-}
-function openRanking(tab, mine) {
-  var dk = dailyKey();
-  var m = showModal('rank', '<div class="m-title">랭킹<small id="rkSrc">' + (RANK.online() ? '온라인 · 모두의 기록' : '이 기기 기록 · 온라인 연결 전') + '</small></div>' +
-    '<div class="tabs"><button class="tab' + (tab === 0 ? ' on' : '') + '" id="rk0">전체 최고 점수</button><button class="tab' + (tab === 1 ? ' on' : '') + '" id="rk1">오늘의 런</button></div>' +
-    '<div class="rlist" id="rkList"><div class="hint">불러오는 중…</div></div><div class="m-row" id="rkBtns"></div>', 'wide');
-  MODAL.lockT = 0;
-  $('rk0').onclick = function () { AU.S.click(); openRanking(0, mine); };
-  $('rk1').onclick = function () { AU.S.click(); openRanking(1, mine); };
-  RANK.list(tab === 1 ? dk : 0).then(function (rows) {
-    var box = $('rkList'); if (!box) return;
-    if (rows === null) { box.innerHTML = '<div class="hint">온라인 랭킹을 불러오지 못했어요. 이 기기 기록을 보여 드릴게요.</div>'; rows = RANK.localList(tab === 1 ? dk : 0); }
-    else box.innerHTML = '';
-    if (!rows.length) { box.innerHTML += '<div class="hint">아직 기록이 없어요. 첫 1등이 되어 보세요!</div>'; return; }
-    rows.forEach(function (r, i) {
-      var me = RANK.online() ? r.pid === META.pid : r.nick === META.nick;
-      var d = el('div', 'rrow' + (i < 3 ? ' top' + (i + 1) : '') + (me ? ' me' : ''));
-      d.innerHTML = '<span class="rk">' + (i + 1) + '</span><b class="rn"></b><span class="rs">' + r.score.toLocaleString() + '</span><small class="rd">' + fmtT(r.time) + ' · ' + r.kills.toLocaleString() + '킬 · ' + (GRADES[r.grade] || GRADES[0]).n + (r.won ? ' · 탈출' : '') + '</small>';
-      d.querySelector('.rn').textContent = r.nick; // never innerHTML for names
-      box.appendChild(d);
-    });
-  });
-  $('rkBtns').appendChild(btn('돌아가기', 'b-lime', function () { if (mine) mine(); else showTitle(); }));
 }
 function openChars() {
   var m = showModal('chars', '<div class="m-title">캐릭터</div><div class="cards chars" id="chRow"></div><div class="m-row" id="cBtns"></div>', 'wide');
@@ -2308,20 +2239,11 @@ function endRun(won) {
   META.gumdrops += gd; if (won) META.wins++;
   META.bestTime = Math.max(META.bestTime, G.t); META.bestKills = Math.max(META.bestKills, G.kills); META.bestCombo = Math.max(META.bestCombo, G.maxCombo);
   saveMeta();
-  var entry = RANK.entryOf(G, dailyKey());
-  RANK.submit(entry).then(function () {
-    return RANK.list(entry.daily || 0);
-  }).then(function (rows) {
-    var e = $('resRank'); if (!e) return;
-    if (!rows) { e.textContent = '점수 ' + entry.score.toLocaleString() + ' · 온라인 랭킹 연결 실패'; return; }
-    var pos = -1; for (var i = 0; i < rows.length; i++) if (RANK.online() ? rows[i].pid === entry.pid : rows[i].nick === entry.nick) { pos = i; break; }
-    e.innerHTML = '점수 <b>' + entry.score.toLocaleString() + '</b> · ' + (entry.daily ? '오늘의 런 ' : '') + (RANK.online() ? '온라인 ' : '이 기기 ') + (pos >= 0 ? '<b>' + (pos + 1) + '위</b>' : '50위 밖');
-  });
   if (won) AU.S.win();
   var m = showModal('result', '<div class="m-title ' + (won ? 'win' : 'lose') + '">' + (won ? 'ESCAPED!' : 'POPPED!') + '<small>' + (won ? '껌볼 기계 탈출 성공!' : '구슬이 터졌어요…') + '</small></div>' +
     '<div class="res">' +
     row('버틴 시간', fmtT(G.t), rec.time) + row('처치', G.kills, rec.kills) + row('최고 콤보', G.maxCombo, rec.combo) + row('레벨', G.p.lv) + row('최고 등급', GRADES[G.maxGrade].n) + row('홀로 모드', G.holoCount + '회') + row('코인 저금', '◆+' + bank) + (G.daily ? row('오늘의 런', dailyBonus ? '첫 탈출 +60' : '최고 ' + fmtT(META.daily.best)) : '') +
-    '</div><div class="res-rank" id="resRank">점수 계산 중…</div><div class="gd-earn">◆ +<b id="gdN">0</b> 검드롭 <small>(보유 ' + META.gumdrops + ')</small></div><div class="hint" id="resHint"></div><div class="seed">' + (G.daily ? 'DAILY ' + dailyKey() + ' · ' : 'SEED ' + G.seed + ' · ') + G.floor.ko + ' · ' + G.layout.ko + (G.hard ? ' · 슈가 크래시' : '') + '</div><div class="m-row" id="rBtns"></div>', 'result');
+    '</div><div class="gd-earn">◆ +<b id="gdN">0</b> 검드롭 <small>(보유 ' + META.gumdrops + ')</small></div><div class="hint" id="resHint"></div><div class="seed">' + (G.daily ? 'DAILY ' + dailyKey() + ' · ' : 'SEED ' + G.seed + ' · ') + G.floor.ko + ' · ' + G.layout.ko + (G.hard ? ' · 슈가 크래시' : '') + '</div><div class="m-row" id="rBtns"></div>', 'result');
   function row(a, b, nw) { return '<div class="r-row"><span>' + a + '</span><b>' + b + (nw ? ' <i>NEW!</i>' : '') + '</b></div>'; }
   var n = 0, step = Math.max(1, Math.ceil(gd / 30)), iv = setInterval(function () { n = Math.min(gd, n + step); var e = $('gdN'); if (!e) { clearInterval(iv); return; } e.textContent = n; AU.S.count(); if (n >= gd) clearInterval(iv); }, 35);
   var cheap = UNLOCKS.filter(function (u) { var r = META.unlocked[u.id] || 0; if (r >= (u.ranks || 1) || (u.needWin && !META.wins)) return false; var c = u.step ? u.step[r] : u.cost; return c <= META.gumdrops; });
@@ -2329,7 +2251,6 @@ function endRun(won) {
   var b = $('rBtns');
   var wasDaily = G.daily, wasMod = G.mod;
   b.appendChild(btn('다시 하기', 'b-lime big', function () { if (wasDaily) startRun(dailySeed(dailyKey()), { daily: true, mod: wasMod }); else startRun(); }));
-  b.appendChild(btn('랭킹', 'b-gold', function () { openRanking(G.daily ? 1 : 0, function () { showTitle(); }); }));
   b.appendChild(btn(cheap.length ? '구슬 공방 ◆' : '타이틀', cheap.length ? 'b-pink' : 'b-chrome', cheap.length ? openUnlocks : showTitle));
   MODAL.lockT = performance.now() + 900;
   MODAL.keys = { 'enter': function () { if (!locked()) startRun(); } };
