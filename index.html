@@ -158,7 +158,12 @@ html,body{width:100%;height:100%;overflow:hidden;background:#3FA6C9;font-family:
 .urow.done{background:rgba(200,255,200,.7)}.urow.gated{opacity:.55}
 
 /* login / ranking */
-.nick-in{width:100%;font:900 20px "Malgun Gothic",sans-serif;text-align:center;padding:12px;border-radius:16px;border:3px solid var(--ink);background:#fff;box-shadow:inset 0 3px 6px rgba(0,0,0,.15);outline:none;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+.nick-in{display:block;width:100%;font:800 20px "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.3;text-align:center;padding:12px;border-radius:16px;border:3px solid var(--ink);background:#fff!important;color:#1A0E30!important;-webkit-text-fill-color:#1A0E30!important;caret-color:#FF2E9A;opacity:1!important;box-shadow:inset 0 3px 6px rgba(0,0,0,.15);outline:none;user-select:text!important;-webkit-user-select:text!important;touch-action:manipulation;-webkit-appearance:none;appearance:none}
+.nick-in::placeholder{color:#9A90B0;-webkit-text-fill-color:#9A90B0;font-weight:700}
+.nick-prev{margin-top:8px;font:800 14px "Malgun Gothic",sans-serif;color:#1A0E30}.nick-prev b{color:#C0106A;font-size:17px}
+.modal.login{animation:none}
+.overlay.top{align-items:flex-start;padding-top:max(6vh,env(safe-area-inset-top));backdrop-filter:none;-webkit-backdrop-filter:none}
+.overlay.top .modal{margin:0 auto}
 .nick-in:focus{box-shadow:0 0 0 4px #FF8FE0,inset 0 3px 6px rgba(0,0,0,.15)}
 .user-chip{display:flex;align-items:center;gap:8px;justify-content:center;background:rgba(255,255,255,.8);border:3px solid var(--ink);border-radius:20px;padding:4px 6px 4px 12px;box-shadow:0 3px 0 var(--ink)}
 .user-chip b{font:900 16px "Malgun Gothic",sans-serif;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2203,7 +2208,8 @@ function showTitle() {
   AU.stopMusic();
 }
 function openLogin(next) {
-  var m = showModal('login', '<div class="m-title">닉네임 로그인<small>랭킹에 이 이름으로 올라가요 (1~12자)</small></div><input id="nickIn" class="nick-in" maxlength="12" autocomplete="off" placeholder="닉네임"><div class="hint" id="nickHint"></div><div class="m-row" id="nBtns"></div>');
+  var m = showModal('login', '<div class="m-title">닉네임 로그인<small>랭킹에 이 이름으로 올라가요 (1~12자)</small></div><input id="nickIn" class="nick-in" type="text" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="여기에 닉네임 입력"><div class="nick-prev">이름: <b id="nickPrev">-</b></div><div class="hint" id="nickHint"></div><div class="m-row" id="nBtns"></div>', 'login');
+  $('modalWrap').classList.add('top');
   MODAL.lockT = 0;
   var inp = $('nickIn'); inp.value = META.nick || '';
   setTimeout(function () { try { inp.focus(); } catch (e) { } }, 50);
@@ -2212,7 +2218,11 @@ function openLogin(next) {
     if (!n) { $('nickHint').textContent = '닉네임을 입력해 주세요'; AU.S.deny(); return; }
     META.nick = n; RANK.pid(); saveMeta(); AU.S.buy(); (next || showTitle)();
   }
-  inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') ok(); });
+  function prev() { var t = RANK.cleanNick(inp.value); $('nickPrev').textContent = t || '-'; }
+  inp.addEventListener('input', prev); inp.addEventListener('compositionupdate', function () { setTimeout(prev, 0); }); prev();
+  inp.addEventListener('focus', function () { setTimeout(function () { try { inp.scrollIntoView({ block: 'center' }); } catch (e) { } }, 300); });
+  inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter' && !e.isComposing) ok(); });
+  inp.addEventListener('keyup', function (e) { e.stopPropagation(); });
   $('nBtns').appendChild(btn('시작하기', 'b-lime big', ok));
   if (META.nick) $('nBtns').appendChild(btn('취소', 'b-chrome', function () { (next || showTitle)(); }));
 }
